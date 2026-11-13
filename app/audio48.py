@@ -8,6 +8,8 @@ from safetensors import safe_open
 from safetensors.torch import load_file
 from scipy.signal import get_window
 
+from i18n import LocalizedRuntimeError, LocalizedValueError, Status
+
 RATE = 48000
 
 
@@ -30,7 +32,7 @@ def load_model(model_id, device):
             config = VoiceIsolatorConfig.from_dict(json.loads(f.metadata()["config"]))
         model = VoiceIsolatorNetwork(config)
     else:
-        raise ValueError("未対応の48 kHzモデルです")
+        raise LocalizedValueError("error.unsupported_48k_model", "未対応の48 kHzモデルです")
     model.load_state_dict(load_file(str(path)), strict=True)
     return model.eval().to(device)
 
@@ -56,11 +58,14 @@ def music(model, audio, quality, device, progress):
             chunk = torch.nn.functional.pad(chunk, (0, size - n))
         prediction = model(chunk.unsqueeze(0))[0].float().cpu().numpy()
         if prediction.shape != (4, 2, size):
-            raise RuntimeError("SubRoformerの出力形状が不正です")
+            raise LocalizedRuntimeError("error.subroformer_bad_output", "SubRoformerの出力形状が不正です")
         stems[..., start:end] += prediction[..., :n] * window[:n]
         weights[start:end] += window[:n]
         if progress:
-            progress(int(95 * (index + 1) / count), f"SubRoformer で分離中 ({index + 1}/{count})")
+            progress(int(95 * (index + 1) / count), Status(
+                "status.separating_subroformer",
+                "SubRoformer で分離中 ({done}/{total})",
+                done=index + 1, total=count))
     stems /= weights
     return dict(zip(names, stems))
 
@@ -75,11 +80,14 @@ def voice(model, audio, quality, device, progress=None):
 
     def report(done, total):
         if progress:
-            progress(int(95 * (i + done / total) / passes), f"話し声を抽出中 ({done}/{total})")
+            progress(int(95 * (i + done / total) / passes), Status(
+                "status.isolating_voice",
+                "話し声を抽出中 ({done}/{total})",
+                done=done, total=total))
 
     for i in range(passes):
         mono = model.enhance(mono, chunk_seconds=chunk, overlap_seconds=overlap, progress=report)
     result = mono.float().cpu().numpy()[None, :]
     if result.shape[1] != audio.shape[1] or not np.isfinite(result).all():
-        raise RuntimeError("Inworld Voice Isolatorの出力が不正です")
+        raise LocalizedRuntimeError("error.inworld_bad_output", "Inworld Voice Isolatorの出力が不正です")
     return result
