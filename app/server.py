@@ -23,7 +23,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from separator import SAMPLE_RATE, engine, validate_request
+from separator import DEFAULT_MODELS, SAMPLE_RATE, engine, model_rate, validate_request
 from transcriber import assign_speakers, export_dialogue, nemotron_diarizer, segment_words, transcriber
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -54,14 +54,14 @@ def set_job(job_id, **kwargs):
         jobs[job_id].update(kwargs)
 
 
-def decode_to_wav(src_path: str, dst_path: str, preview_start=0.0, preview_duration=None):
-    """ffmpegで任意の音声/動画ファイルを 44.1kHz ステレオ WAV に変換する。"""
+def decode_to_wav(src_path: str, dst_path: str, preview_start=0.0, preview_duration=None, rate=SAMPLE_RATE):
+    """ffmpegでモデルの入力レートのステレオ WAV に変換する。"""
     cmd = ["ffmpeg", "-y", "-i", src_path]
     # 入力の後に -ss を置き、動画も指定時刻のサンプルから正確に切り出す。
     if preview_duration is not None:
         cmd += ["-ss", str(preview_start), "-t", str(preview_duration)]
     cmd += [
-        "-vn", "-ac", "2", "-ar", str(SAMPLE_RATE),
+        "-vn", "-ac", "2", "-ar", str(rate),
         "-acodec", "pcm_f32le", dst_path,
     ]
     proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -71,7 +71,7 @@ def decode_to_wav(src_path: str, dst_path: str, preview_start=0.0, preview_durat
 
 
 def resample_audio(audio, source_rate, target_rate):
-    """(samples, channels) を時間を保って変換する。モデル入力は44.1kHz固定。"""
+    """(samples, channels) を時間を保って変換する。"""
     if source_rate == target_rate:
         return audio
     from scipy.signal import resample_poly
@@ -85,7 +85,8 @@ def process_job(job_id: str, input_path: str, mode: str, quality: str,
     try:
         set_job(job_id, status="processing", progress=0, message="音声を読み込み中...")
         mix_path = os.path.join(job_dir, "original.wav")
-        decode_to_wav(input_path, mix_path, preview_start, preview_duration)
+        rate = model_rate(model_id or DEFAULT_MODELS[mode])
+        decode_to_wav(input_path, mix_path, preview_start, preview_duration, rate)
 
         audio, sr = sf.read(mix_path, dtype="float32", always_2d=True)
         audio = audio.T  # (channels, samples)
@@ -99,7 +100,7 @@ def process_job(job_id: str, input_path: str, mode: str, quality: str,
 
         t0 = time.time()
         stems = engine.separate(audio, mode=mode, quality=quality, progress_cb=cb,
-                                model_id=model_id, selected_stems=selected_stems)
+                                model_id=model_id, selected_stems=selected_stems, sample_rate=sr)
 
         set_job(job_id, progress=100, message="ファイルを書き出し中...")
         with jobs_lock:
@@ -128,7 +129,7 @@ def process_job(job_id: str, input_path: str, mode: str, quality: str,
 def get_models():
     return {
         "models": engine.model_catalog(),
-        "defaults": {"dme": "bandit", "music": "bs_roformer", "vocals": "bs_roformer", "mega": "mega_53"},
+        "defaults": DEFAULT_MODELS.copy(),
         "runtime": engine.status(),
     }
 
@@ -680,7 +681,7 @@ def apply_effect(
     重い同期処理のため sync def (イベントループを塞がない)。"""
     from repair import declick, dehum
 
-    if effect in ("dereverb", "nemotron_reuse"):
+    if effect in ("dereverb", "nemotron_reuse", "inworld_voice"):
         require_downloaded_models(effect)
 
     raw = file.file.read()
@@ -697,17 +698,25 @@ def apply_effect(
         out = resample_audio(out, SAMPLE_RATE, sr)[:len(audio)]
         if len(out) < len(audio):
             out = np.pad(out, ((0, len(audio) - len(out)), (0, 0)))
+    elif effect == "inworld_voice":
+        rate = model_rate(effect)
+        try:
+            voice = engine.isolate_voice(resample_audio(audio, sr, rate).T)
+        except (ValueError, FileNotFoundError, RuntimeError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        out = resample_audio(voice.T, rate, sr)[:len(audio)]
+        out = np.repeat(out, audio.shape[1], axis=1)
     elif effect == "nemotron_reuse":
         from reuse_adapter import enhance
-        model_rate = sr if 8000 <= sr <= 48000 else SAMPLE_RATE
-        model_audio = resample_audio(audio, sr, model_rate)
+        rate = sr if 8000 <= sr <= 48000 else SAMPLE_RATE
+        model_audio = resample_audio(audio, sr, rate)
         try:
             # 同時実行で分離モデルとGPUメモリを競合させない。
             with engine._lock:
-                out = enhance(model_audio.T, sample_rate=model_rate).T
+                out = enhance(model_audio.T, sample_rate=rate).T
         except (ValueError, FileNotFoundError, RuntimeError) as exc:
             raise HTTPException(400, str(exc)) from exc
-        out = resample_audio(out, model_rate, sr)[:len(audio)]
+        out = resample_audio(out, rate, sr)[:len(audio)]
         if len(out) < len(audio):
             out = np.pad(out, ((0, len(audio) - len(out)), (0, 0)))
     elif effect == "pitchshift":

@@ -33,7 +33,7 @@ TOOLS = [
      "inputSchema": schema(), "annotations": {"readOnlyHint": True, "openWorldHint": False}},
     {"name": "soundsep_models", "description": "モデルごとの取得済みかどうかを返す。取得は行わない。",
      "inputSchema": schema(), "annotations": {"readOnlyHint": True, "openWorldHint": False}},
-    {"name": "soundsep_separate", "description": "音源をステムへ分けるジョブを開始し、task_id を返す。music は vocals/drums/bass/guitar/piano/other の 6 本。出力は入力と同じレート・長さの float WAV と manifest.json。exact は「元音源 − 全ステムの和」を other に足して足し戻しを一致させる（music で全ステムのときだけ）。",
+    {"name": "soundsep_separate", "description": "音源をステムへ分けるジョブを開始し、task_id を返す。music は vocals/drums/bass/guitar/piano/other の 6 本。music4 は SubRoformer の vocals/drums/bass/other、speech は Inworld の dialog/background。出力は入力と同じレート・長さの float WAV と manifest.json。exact は「元音源 − 全ステムの和」を other に足して足し戻しを一致させる（music または music4 で全ステムのときだけ）。",
      "inputSchema": schema({"input": PATH_IN,
                             "out_dir": {"type": "string", "description": "出力フォルダの絶対パス。同名の WAV があれば失敗する"},
                             "mode": {"type": "string", "enum": list(MODES), "default": "music"},

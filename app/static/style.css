@@ -64,7 +64,7 @@ h1 { font-size: 1.65rem; font-weight: 800; letter-spacing: 0.01em; }
 .tag-other { background: rgba(167, 139, 250, 0.15); color: #a78bfa; border: 1px solid rgba(167, 139, 250, 0.35); }
 
 /* ---- mode cards ---- */
-.mode-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-bottom: 26px; }
+.mode-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 26px; }
 .mode-card { cursor: pointer; }
 .mode-card > input, .model-card > input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .mode-body {

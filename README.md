@@ -7,6 +7,15 @@
 
 Cloudflare上のサイトは紹介・配布用です。AI分離はダウンロードしてセットアップした**各自のPC**で実行します。公開サイトへの音声アップロード機能はありません。
 
+## 2026年12月のアップデート
+
+「AIモデルの管理」から使いたいモデルを取得します。どちらも学習済みの重みを含めて商用利用が認められており、取得後はPC内で処理します。
+
+- **SubRoformer Base**（約415 MB、MIT）を「音楽・4ステム」で使うと、歌、ドラム、ベース、その他を同時に分離できます。「ボーカル・伴奏」でも選べます。ギターとピアノを個別に出す場合は従来の「音楽・6ステム」を選んでください。
+- **Inworld Voice Isolator**（約256 MB、Apache-2.0）は「話し声・背景音」と範囲修復で使えます。左右を平均して前景の声を推定し、両チャンネルに同じ声を配置します。背景音は元音源から声を引いた差分です。複数の声が重なると、一部の声が弱くなる場合があります。
+
+モデルごとの利用条件は[使用モデル](#使用モデル)を参照してください。素材の権利や他のモデルの利用条件も個別に確認してください。[動作検証と制約](docs/benchmarks/audio48-2026-12.md)に、サンプルレートと検証結果をまとめています。
+
 ## 2026年11月のアップデート
 
 - **NemotronLabs RE-USE** — 話し声のノイズ・残響などを抑える修復機能。選択範囲をモノラルで処理します。重なった声は主話者以外が抑えられる場合があります。
@@ -53,6 +62,8 @@ RE-USEの聴感品質と、話者分離の正解データに対する精度は�
 |---|---|
 | 🎬 分離 (映像・動画音声) | 話し声 / 効果音 / BGM の3ステム。BandIt Plusの高品質はアンサンブル、DBSはモノラル軽量処理 |
 | 🎸 分離 (音楽) | ボーカル / ドラム / ベース / ギター / ピアノ / その他 の6ステム (多段パイプライン) |
+| 🥁 音楽・4ステム | SubRoformer Base でボーカル / ドラム / ベース / その他 |
+| 🎙️ 話し声・背景音 | Inworld Voice Isolator で前景の声と残りの音を分離 |
 | 🔬 追加分離 | トラック単位でさらに細分化 — ドラム→キック / スネア / タム / シンバル、ボーカル→リード / バックコーラス |
 | 🗣️ 話者・重なり | 文字起こしなしで話者の単独発話・重なり・未検出の区間を振り分け。重なりは混合音のまま |
 | ✂️ 編集 | カット (トラック単位・尺不変) / コピー / 同位置ミックス貼り付け / ステム間移動 / 除去 / 詰め削除 (全トラック連動) / 無音カット (しきい値・最小長指定) / Undo・Redo 8段 |
@@ -93,6 +104,8 @@ RE-USEの聴感品質と、話者分離の正解データに対する精度は�
 | BandIt Plus：映像音声3分離 | **6 GB以上**：アプリの暫定推奨。高品質設定はCDX23も使用し、必要量は未検証 | 約149 MB | CPU経路あり、性能未検証 |
 | DBS-TIGER DnR：映像音声3分離 | **4 GB以上**：アプリの暫定推奨。モノラル出力 | 約5 MB | CPU経路あり、性能未検証 |
 | BS-RoFormer：歌声抽出 | **8 GB以上**：アプリの暫定推奨 | 約640 MB | CPU経路あり、性能未検証 |
+| SubRoformer Base：音楽4ステム・歌声抽出 | 推奨・最低VRAMは未確定 | 約415 MB | RTX 4090で推論確認 |
+| Inworld Voice Isolator：話し声抽出 | 推奨・最低VRAMは未確定 | 約256 MB | RTX 4090で推論確認 |
 | MelBand RoFormer：歌声抽出 | **8 GB以上**：アプリの暫定推奨 | 約913 MB | CPU経路あり、性能未検証 |
 | 音楽6ステム：RoFormer + HTDemucs | **8 GB以上**：アプリの暫定推奨。[Demucs公式](https://github.com/facebookresearch/demucs#memory-requirements-for-gpu-acceleration)は単体CLIで最小約3 GB・既定設定で約7 GBと案内 | HTDemucs 約55 MB ＋ RoFormer | CPU経路あり、性能未検証 |
 | MVSep Mega 53 v1：多楽器抽出 | **16 GB以上**：[モデル配布元の推奨](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v1.0.21) | 約1.37 GB | CPU経路あり、性能未検証 |
@@ -202,7 +215,7 @@ claude mcp add soundsep -e PYTHONUTF8=1 -e HF_HUB_OFFLINE=1 -- "<フォルダ>\.
 |---|---|
 | `soundsep_status` | torch・GPUの空き・モデルの取得状況 |
 | `soundsep_models` | モデルごとの取得済みかどうか |
-| `soundsep_separate` | ステム分離。`mode` は `music`（6ステム）/ `vocals` / `dme` / `mega` |
+| `soundsep_separate` | ステム分離。`mode` は `music`（6ステム）/ `music4`（4ステム）/ `speech`（話し声と背景音）/ `vocals` / `dme` / `mega` |
 | `soundsep_subseparate` | `vocals` をリード／バックへ、`drums` をキック／スネア／シンバル／タムへ |
 | `soundsep_midi` | basic-pitch でWAVを採譜してMIDIを書き出す |
 | `soundsep_task_status` | ジョブの進捗・結果・ログの末尾 |
@@ -217,6 +230,9 @@ claude mcp add soundsep -e PYTHONUTF8=1 -e HF_HUB_OFFLINE=1 -- "<フォルダ>\.
 ```powershell
 .\.venv\Scripts\python.exe -X utf8 tools\soundsep_control.py status
 .\.venv\Scripts\python.exe -X utf8 tools\soundsep_control.py separate --input song.wav --out out\song --mode music --quality high --exact
+.\.venv\Scripts\python.exe -X utf8 tools\soundsep_control.py separate --input song.wav --out out\four --mode music4 --quality high --exact
+.\.venv\Scripts\python.exe -X utf8 tools\soundsep_control.py separate --input song.wav --out out\pair --mode vocals --model subroformer
+.\.venv\Scripts\python.exe -X utf8 tools\soundsep_control.py separate --input talk.wav --out out\talk --mode speech --quality standard
 .\.venv\Scripts\python.exe -X utf8 tools\soundsep_control.py subseparate --input out\song\vocals.wav --out out\song_vocals --kind vocals
 .\.venv\Scripts\python.exe -X utf8 tools\soundsep_control.py midi --input out\song\bass.wav --out out\song\bass.mid
 ```
@@ -224,7 +240,7 @@ claude mcp add soundsep -e PYTHONUTF8=1 -e HF_HUB_OFFLINE=1 -- "<フォルダ>\.
 ### 出力と注意点
 
 - 出力は入力と同じサンプルレート・長さの32bit float WAVと `manifest.json` です。既存のファイルは上書きしません。出力先には新しいフォルダを指定してください。
-- `--exact`（MCPでは `exact`）は「元音源 − 全ステムの和」を `other` に足し、全ステムを足し戻すと元音源に一致するようにします。`music` で全ステムを出すときだけ使えます。
+- `--exact`（MCPでは `exact`）は「元音源 − 全ステムの和」を `other` に足し、全ステムを足し戻すと元音源に一致するようにします。`music` または `music4` で全ステムを出すときだけ使えます。
 - リード／バック分離の `lead` と `back` の割り当ては、曲や区間によって入れ替わることがあります。`manifest.json` の `window_rms`（5秒ごとの音量）で確認してください。
 - 採譜結果には誤りが含まれます。音符の数と音域は結果のJSONで確認できますが、原曲との照合は別途必要です。
 - CLIとMCPの動作確認はCUDA対応GPUで行っています。CPUだけでの実行は確認していません。ジョブ管理がWindowsのコマンドを使うため、MCPはWindows専用です。
@@ -237,7 +253,7 @@ claude mcp add soundsep -e PYTHONUTF8=1 -e HF_HUB_OFFLINE=1 -- "<フォルダ>\.
 
 ### 1. 分離
 
-1. 目的（映像・動画音声 / 音楽6ステム / ボーカル・伴奏 / 多楽器探索）を選ぶ
+1. 目的（映像・動画音声 / 音楽6ステム / 音楽4ステム / 話し声・背景音 / ボーカル・伴奏 / 多楽器探索）を選ぶ
 2. 分離モデルと品質を選ぶ。多楽器探索は必要な楽器にチェックを入れる
    - 必要なモデルが未取得の場合は、画面上部の「AIモデルの管理」から取得する
 3. 短く試す場合はプレビューを有効にし、開始秒と長さ（5〜60秒）を指定する
@@ -363,6 +379,8 @@ claude mcp add soundsep -e PYTHONUTF8=1 -e HF_HUB_OFFLINE=1 -- "<フォルダ>\.
 
 | 用途 | モデル | サイズの目安 | 重みのライセンス |
 |---|---|---|---|
+| 音楽4ステム・歌声抽出 | [SubRoformer Base](https://huggingface.co/archimickey/SubRoformer#license) | 約415 MB | MIT。配布元には学習データの利用条件に関する注意書きもあります |
+| 話し声抽出・範囲修復 | [Inworld Voice Isolator Offline](https://huggingface.co/inworld/voice-isolator) | 約256 MB | [Apache-2.0](https://inworld.ai/blog/introducing-voice-isolator) |
 | 話し声/効果音/BGM | [BandIt Plus](https://github.com/ZFTurbo/Music-Source-Separation-Training) | 約149MB | 未明示 (リポジトリはMIT) |
 | 話し声/効果音/BGM（軽量・モノラル） | [DBS-TIGER-DnR](https://huggingface.co/JusperLee/DBS-TIGER-DnR) | 約5MB | Apache-2.0（公式配布表示） |
 | ボーカル抽出 | BS-Roformer viperx ep317 | 約640MB | 未明示 (コミュニティ公開) |
@@ -378,6 +396,8 @@ claude mcp add soundsep -e PYTHONUTF8=1 -e HF_HUB_OFFLINE=1 -- "<フォルダ>\.
 
 ## ライセンスについて
 
+- **app/subroformer_runtime/** に [SubRoformer](https://github.com/ArchiMickey/SubRoformer/tree/adb2424e99b00393602f365a22a3ed831fc276fe) のモデル定義、標準DSP、Base用設定の推論部分を同梱しています。[MITライセンス](app/subroformer_runtime/LICENSE)
+- **app/inworld_runtime/** に [Inworld Voice Isolator](https://github.com/inworld-ai/voice-isolator/tree/2c7fa05d72bc006e2dfa98ccc347dbb2e97286c9) のオフライン推論部分を同梱しています。モジュール参照を変更し、PyTorch標準演算での処理と進捗通知を使用します。[Apache-2.0](app/inworld_runtime/LICENSE)・[NOTICE](app/inworld_runtime/NOTICE)
 - **アプリ本体のコード**（下記の同梱コードを除く）: 本リポジトリの作者による独自実装
 - **engine/msst/**: [Music-Source-Separation-Training](https://github.com/ZFTurbo/Music-Source-Separation-Training) (MIT License, Roman Solovyev/ZFTurbo氏) を推論用パッチ込みで同梱。LICENSEファイルを保持しています
 - **engine/dbs/**: [Dynamic-Band-Splitting](https://github.com/JusperLee/Dynamic-Band-Splitting) の推論用最小コードを固定コミットから同梱。Apache-2.0と第三者コードのMIT表記を保持しています。差分は同フォルダの `README.md` に記録しています

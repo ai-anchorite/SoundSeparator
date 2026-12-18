@@ -22,6 +22,8 @@ const modelDownloadJobs = new Map();
 const MODE_INFO = {
   dme: { title: "🎬 映像・動画音声", description: "話し声 / 効果音 / BGM" },
   music: { title: "🎸 音楽・6ステム", description: "ボーカル / ドラム / ベース / ギター / ピアノ / その他" },
+  music4: { title: "🥁 音楽・4ステム", description: "ボーカル / ドラム / ベース / その他" },
+  speech: { title: "🎙️ 話し声・背景音", description: "前景の声を抜き出し、残りを背景音へ" },
   vocals: { title: "🎤 ボーカル・伴奏", description: "歌声と伴奏を、2つのトラックへ" },
   mega: { title: "🔎 多楽器を探索", description: "53カテゴリから必要な楽器を選択" },
 };
@@ -1706,6 +1708,7 @@ async function doDenoise(scope, strength) {
 
 // ---------- 修復・エフェクト ----------
 const REPAIR_NOTES = {
+  inworld_voice: "話し声に重なる音楽や雑音を抑えます。声はモノラルになり、左右の定位は失われます。",
   declick: "短いインパルス性ノイズ (マウスクリック音・リップノイズ・プチ音) を検出して補間します",
   dereverb: "AIモデル (MelBand Roformer, SDR 19.17) で響き・残響を除去します。利用前に「AIモデルの管理」からモデルを取得してください。",
   nemotron_reuse: "声のノイズ・残響などを抑えます。主話者以外の声を抑える場合があります。選択範囲をモノラルとして処理します。利用前に「AIモデルの管理」からモデルを取得してください。",
@@ -1875,7 +1878,7 @@ async function applyRepair() {
   if (activeTrackIdx < 0) { showError("対象トラックの波形をドラッグして選択してください"); return; }
   if (editorBusy) return;
 
-  const mix = effect === "nemotron_reuse" ? 1 : parseFloat($("rp-mix").value);
+  const mix = ["nemotron_reuse", "inworld_voice"].includes(effect) ? 1 : parseFloat($("rp-mix").value);
   const track = tracks[activeTrackIdx];
   const [s, e] = se;
   if (isPlaying) pause();

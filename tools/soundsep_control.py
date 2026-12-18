@@ -24,7 +24,7 @@ from pathlib import Path
 APP_ROOT = Path(__file__).resolve().parent.parent  # このファイルの位置から求める（絶対パスを持たない）
 MODEL_RATE = 44100
 QUALITIES = ("fast", "standard", "high")
-MODES = ("music", "vocals", "dme", "mega")
+MODES = ("music", "music4", "speech", "vocals", "dme", "mega")
 SUBSEP_KINDS = ("vocals", "drums")
 
 
@@ -141,13 +141,13 @@ def _write(out_dir, name, audio, rate):
     return {"file": path.name, "samples": int(audio.shape[0]), "channels": int(audio.shape[1]), **_measure(audio)}
 
 
-def _to_model(audio, rate):
+def _to_model(audio, rate, model_rate=MODEL_RATE):
     import numpy as np
-    return np.ascontiguousarray(_resample(audio, rate, MODEL_RATE).T)
+    return np.ascontiguousarray(_resample(audio, rate, model_rate).T)
 
 
-def _from_model(data, rate, samples):
-    return _fit(_resample(data.T, MODEL_RATE, rate), samples)
+def _from_model(data, rate, samples, model_rate=MODEL_RATE):
+    return _fit(_resample(data.T, model_rate, rate), samples)
 
 
 def status():
@@ -190,20 +190,28 @@ def separate(input_path, out_dir, mode="music", quality="high", model_id=None, s
     except ValueError as exc:
         raise ControlError(str(exc)) from exc
     names = [item["name"] for item in specs]
-    if exact and (mode != "music" or stems or "other" not in names):
-        raise ControlError("exact は mode=music で全ステムを出すときだけ使えます")
+    if exact and (mode not in ("music", "music4") or stems or "other" not in names):
+        raise ControlError("exact は mode=music または music4 で全ステムを出すときだけ使えます")
     out_dir = _prepare_out(out_dir, [f"{n}.wav" for n in names] + ["manifest.json"])
     started = time.time()
+    pair = {"inworld_voice": ("dialog", "background"),
+            "subroformer": ("vocals", "instrumental")}.get(model_id)
+    need_difference = pair is not None and pair[1] in names
     try:
-        result = engine.separate(_to_model(audio, rate), mode=mode, quality=quality, progress_cb=progress,
-                                 model_id=model_id, selected_stems=stems)
+        model_rate = separator.model_rate(model_id)
+        result = engine.separate(_to_model(audio, rate, model_rate), sample_rate=model_rate,
+                                 mode=mode, quality=quality, progress_cb=progress, model_id=model_id,
+                                 selected_stems=[pair[0]] if need_difference else stems)
     except (RuntimeError, ValueError) as exc:
         raise ControlError(str(exc)) from exc
-    native = {name: _from_model(result[name], rate, audio.shape[0]) for name in names}
+    native = {name: _from_model(data, rate, audio.shape[0], model_rate) for name, data in result.items()}
+    # 48kHzとの往復で失われた帯域を含め、差分は入力レートで確定する。
+    if need_difference:
+        native[pair[1]] = audio - native[pair[0]]
     manifest = {"input": str(Path(input_path).resolve()), "sample_rate": rate, "samples": int(audio.shape[0]),
                 "mode": mode, "model_id": model_id, "quality": quality, "device": engine.device,
-                "model_rate": MODEL_RATE, "resampled": rate != MODEL_RATE}
-    if mode in ("music", "vocals", "dme") and not stems:
+                "model_rate": model_rate, "resampled": rate != model_rate}
+    if mode in ("music", "music4", "speech", "vocals", "dme") and not stems:
         residual = audio - sum(native.values())
         manifest["sum_error_before"] = {"max_abs": float(np.abs(residual).max()), **_measure(residual)}
         if exact:

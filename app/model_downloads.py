@@ -22,6 +22,10 @@ HF_DIAR = "https://huggingface.co/nvidia/Nemotron-3-Diarization"
 HF_REUSE = "https://huggingface.co/nvidia/NVIDIA-NemotronLabs-RE-USE"
 REUSE_REV = "31f82f2efad1095034492f236e8dac9239ba713b"
 REUSE_URL = HF_REUSE + "/resolve/" + REUSE_REV + "/"
+SUB_HF = "https://huggingface.co/archimickey/SubRoformer"
+VOICE_HF = "https://huggingface.co/inworld/voice-isolator"
+SUB_FILE = "subroformer_base_4stem_1400000_ema.safetensors"
+VOICE_FILE = "inworld_voice_isolator_offline.safetensors"
 
 
 def _file(path, url, *, sha256=None, size=None):
@@ -71,6 +75,14 @@ def _groups():
     dbs_files = [_file(ROOT / s["file"], s["url"], sha256=s["sha256"], size=s["size"]) for s in dbs_adapter.MODEL_FILES.values()]
     demucs = _file(ROOT / "5c90dfd2-34c22ccb.th", "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/5c90dfd2-34c22ccb.th")
     groups = [
+        _group("subroformer", "SubRoformer Base", "音楽4ステム・ボーカルと伴奏（MIT）。", [
+            _file(ROOT / SUB_FILE, SUB_HF + "/resolve/52aec5eb034f06b897421de603b09622d83a9548/checkpoints/" + SUB_FILE,
+                  size=414655864, sha256="c75764944269195db7ff435bfddc3472f569a454ad7e0d0b1f0537983944d228"),
+        ], download_mb=415, source_url=SUB_HF),
+        _group("inworld_voice", "Inworld Voice Isolator", "話し声と背景音の分離・範囲修復（Apache-2.0）。", [
+            _file(ROOT / VOICE_FILE, VOICE_HF + "/resolve/9b0285b3fe8403aa8e2f1dbb2165a80a4294c970/denoiser.safetensors",
+                  size=256260128, sha256="647335a6aeb4dc706b895532c209d51e0e84a4849d17b339f00d4392a050ae53"),
+        ], download_mb=256, source_url=VOICE_HF),
         _group("bandit", "BandIt Plus", "声・音楽・効果音の分離。", _model_files(BANDIT_CKPT), download_mb=149, source_url="https://github.com/ZFTurbo/Music-Source-Separation-Training"),
         _group("dbs_dnr", "DBS-TIGER DnR", "声・音楽・効果音をモノラル分離。", dbs_files, download_mb=5, source_url="https://huggingface.co/JusperLee/DBS-TIGER-DnR"),
         _group("bs_roformer", "BS-RoFormer", "ボーカルと伴奏を分離。6ステムではHTDemucsも必要。", _model_files(BSROFORMER_CKPT), download_mb=640, source_url="https://github.com/ZFTurbo/Music-Source-Separation-Training/blob/main/docs/pretrained_models.md"),
@@ -109,6 +121,8 @@ def _groups():
     }
     # GPU選びのための暫定目安。公式値以外は実機で必要容量を検証した値ではない。
     gpu_guidance = {
+        "subroformer": "推奨・最低VRAM：未確定。",
+        "inworld_voice": "推奨・最低VRAM：未確定。",
         "bandit": "推奨VRAM：6 GB以上（アプリの暫定目安・未検証）。最低VRAM：未検証。高品質のCDX23併用は別途未検証。",
         "dbs_dnr": "推奨VRAM：4 GB以上（短い合成音の実測を基にした暫定目安・未検証）。最低VRAM：未検証。",
         "bs_roformer": "推奨VRAM：8 GB以上（旧案内を基にした暫定目安・未検証）。最低VRAM：未検証。6ステム併用時も同じ暫定目安。",
@@ -129,6 +143,8 @@ def _groups():
     }
     # 画面には選択に必要な情報だけを表示し、詳細はREADMEに集約する。
     gpu_summary = {
+        "subroformer": "推奨VRAM：未確定",
+        "inworld_voice": "推奨VRAM：未確定",
         "bandit": "推奨VRAM：6 GB以上（暫定）",
         "dbs_dnr": "推奨VRAM：4 GB以上（暫定）",
         "bs_roformer": "推奨VRAM：8 GB以上（暫定）",
@@ -202,6 +218,18 @@ def available(group):
 def catalog():
     return [{**{k: v for k, v in g.items() if k not in {"files", "whisper_name", "bundled_module"}},
              "downloaded": available(g), "downloadable": g.get("downloadable", True)} for g in _groups()]
+
+
+def verified_checkpoint(model_id):
+    """単一の重みを初回ロード前に確認。欠損時にも通信しない。"""
+    group = next(g for g in _groups() if g["id"] == model_id)
+    spec, = group["files"]
+    if not _present(spec):
+        raise RuntimeError(f"「AIモデルの管理」で {group['label']} を取得してください")
+    with spec["path"].open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != spec["sha256"]:
+            raise RuntimeError(f"{spec['path'].name} のSHA-256が一致しません。ファイルを確認してください")
+    return spec["path"]
 
 
 def _fetch(spec, callback):

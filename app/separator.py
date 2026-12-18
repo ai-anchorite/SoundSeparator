@@ -8,7 +8,9 @@
          high 品質では CDX23 (Demucs4) 3モデルとのアンサンブル。
 - music: 音楽向け。ボーカル / ドラム / ベース / ギター / ピアノ / その他 の6ステム。
          選択したRoFormerでボーカル抽出後、残りを htdemucs_6s で分割する多段構成。
-- vocals: ボーカルと伴奏の2ステム (BS-RoFormer / MelBand RoFormer)。
+- music4: SubRoformer のボーカル / ドラム / ベース / その他。
+- speech: Inworld Voice Isolator の話し声 / 背景音。
+- vocals: ボーカルと伴奏の2ステム (BS-RoFormer / MelBand RoFormer / SubRoformer)。
 - mega: MVSep Mega 53カテゴリから選択した楽器のみを抽出。
 """
 import copy
@@ -111,7 +113,8 @@ _MEGA_LABELS = {
     "viola": "ビオラ", "violin": "バイオリン", "vocal": "ボーカル全体", "wind": "管楽器", "wind-chimes": "ウィンドチャイム", "woodwind": "木管楽器",
 }
 MEGA_STEMS = [_stem(name, label, ("#38bdf8", "#34d399", "#fbbf24", "#f472b6", "#a78bfa")[i % 5]) for i, (name, label) in enumerate(_MEGA_LABELS.items())]
-DEFAULT_MODELS = {"dme": "bandit", "music": "bs_roformer", "vocals": "bs_roformer", "mega": "mega_53"}
+DEFAULT_MODELS = {"dme": "bandit", "music": "bs_roformer", "vocals": "bs_roformer", "mega": "mega_53",
+                  "music4": "subroformer", "speech": "inworld_voice"}
 MODEL_CATALOG = [
     {"id": "bandit", "label": "BandIt Plus", "modes": ["dme"], "description": "映像の話し声・効果音・BGMをステレオで分離。", "stems": DME_STEMS,
      "download_mb": 149, "channels": "stereo", "source_url": "https://github.com/ZFTurbo/Music-Source-Separation-Training", "notes": "高品質はCDX23とのアンサンブル（追加取得約162MB）。", "_spec": BANDIT_CKPT},
@@ -121,9 +124,22 @@ MODEL_CATALOG = [
      "download_mb": 640, "channels": "stereo", "source_url": "https://github.com/ZFTurbo/Music-Source-Separation-Training/blob/main/docs/pretrained_models.md", "notes": "6ステム時はhtdemucs_6sも取得してください（約55MB）。", "_spec": BSROFORMER_CKPT},
     {"id": "mel_band_roformer", "label": "MelBand RoFormer · Kimberley Jensen", "modes": ["music", "vocals"], "description": "メル帯域を使うボーカル分離。BS-RoFormerと聴き比べる候補。", "stems": VOCAL_STEMS,
      "download_mb": 913, "channels": "stereo", "source_url": "https://github.com/KimberleyJensen/Mel-Band-Roformer-Vocal-Model", "notes": "モデル間の優劣は音源によります。6ステム時はhtdemucs_6sを併用。", "_spec": MELROFORMER_CKPT},
+    {"id": "subroformer", "label": "SubRoformer Base", "modes": ["music4", "vocals"],
+     "description": "歌・ドラム・ベース・その他を同時に分離。歌と伴奏の2分離にも対応。",
+     "stems": [s for s in MUSIC_STEMS if s["name"] in ("vocals", "drums", "bass", "other")],
+     "sample_rate": 48000, "channels": "stereo", "notes": "48 kHzで推論。モデルはMITライセンス。"},
+    {"id": "inworld_voice", "label": "Inworld Voice Isolator", "modes": ["speech"],
+     "description": "録音の前景の話し声を抽出し、元音源との差分を背景音にします。",
+     "stems": [DME_STEMS[0], _stem("background", "背景音", "#a78bfa")],
+     "sample_rate": 48000, "channels": "stereo", "notes": "声はモノラルで推定し左右に配置。話者別の分離は行いません。Apache-2.0。"},
     {"id": "mega_53", "label": "MVSep Mega · 53カテゴリ", "modes": ["mega"], "description": "弦・管・鍵盤・シンセなど53カテゴリから選択して抽出。", "stems": MEGA_STEMS,
      "download_mb": 1369, "vram_gb": 16, "channels": "stereo", "source_url": "https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v1.0.21", "notes": "カテゴリは重複します。全ステムを加算しても元音源には戻りません。個別の専用モデルが高精度な場合があります。", "_spec": MEGA_CKPT},
 ]
+
+
+def model_rate(model_id):
+    entry = next(m for m in MODEL_CATALOG if m["id"] == model_id)
+    return entry.get("sample_rate", SAMPLE_RATE)
 
 
 def validate_request(mode="dme", model_id=None, selected_stems=None):
@@ -135,6 +151,8 @@ def validate_request(mode="dme", model_id=None, selected_stems=None):
     if entry is None or mode not in entry["modes"]:
         raise ValueError("選択したモデルはこの分離モードに対応していません")
     specs = MUSIC_STEMS if mode == "music" else entry["stems"]
+    if mode == "vocals":
+        specs = VOCAL_STEMS
     if selected_stems is not None:
         if not isinstance(selected_stems, (list, tuple)) or not selected_stems or any(not isinstance(name, str) for name in selected_stems):
             raise ValueError("抽出するステムを1つ以上選択してください")
@@ -267,16 +285,11 @@ class Engine:
             item = {key: copy.deepcopy(value) for key, value in entry.items() if not key.startswith("_")}
             item["notes"] = [item["notes"]] if isinstance(item["notes"], str) else item["notes"]
             spec = entry.get("_spec")
-            if spec:
-                item["downloaded"] = download_info.get(entry["id"], {}).get("downloaded", False)
-                item["cached"] = spec["file"] in cached
-            else:
-                from dbs_adapter import downloaded
-                item["downloaded"] = downloaded()
-                item["cached"] = entry["id"] in cached
-            for field in ("gpu_summary", "gpu_guidance", "gpu_reference"):
+            item["downloaded"] = download_info.get(entry["id"], {}).get("downloaded", False)
+            item["cached"] = (spec["file"] if spec else entry["id"]) in cached
+            for field in ("gpu_summary", "gpu_guidance", "gpu_reference", "download_mb", "source_url"):
                 if download_info.get(entry["id"], {}).get(field):
-                    item[field] = download_info[entry["id"]][field]
+                    item.setdefault(field, download_info[entry["id"]][field])
             result.append(item)
         return result
 
@@ -381,15 +394,17 @@ class Engine:
 
     # ------------------------------------------------------------------ 分離 (公開API)
     def separate(self, audio, mode="dme", quality="standard", progress_cb=None,
-                 model_id=None, selected_stems=None):
-        """audio: float32 ndarray (channels, samples) @44100Hz
+                 model_id=None, selected_stems=None, sample_rate=SAMPLE_RATE):
+        """audio: float32 ndarray (channels, samples)。既定44.1kHz、新モデルは48kHz入力にも対応。
         返り値: dict stem名 -> ndarray (channels, samples)
         """
         model_id, specs = validate_request(mode, model_id, selected_stems)
         if quality not in {"fast", "standard", "high"}:
             raise ValueError("品質設定が正しくありません")
         audio = np.asarray(audio, dtype=np.float32)
-        if audio.ndim != 2 or audio.shape[0] not in {1, 2} or audio.shape[1] < SAMPLE_RATE // 2:
+        if sample_rate not in (SAMPLE_RATE, model_rate(model_id)):
+            raise ValueError("モデル入力のサンプルレートが正しくありません")
+        if audio.ndim != 2 or audio.shape[0] not in {1, 2} or audio.shape[1] < sample_rate // 2:
             raise ValueError("0.5秒以上のモノラルまたはステレオ音声が必要です")
         if not np.isfinite(audio).all():
             raise ValueError("音声に無効な数値が含まれています")
@@ -399,7 +414,9 @@ class Engine:
         audio = np.ascontiguousarray(audio)
         with self._lock:
             try:
-                if model_id == "dbs_dnr":
+                if model_id in ("subroformer", "inworld_voice"):
+                    result = self._separate_48k(audio, sample_rate, model_id, mode, quality, progress_cb)
+                elif model_id == "dbs_dnr":
                     from dbs_adapter import load_model, separate
                     self._activate("dbs_dnr")
                     if "dbs_dnr" not in self._cache:
@@ -422,6 +439,44 @@ class Engine:
             except torch.cuda.OutOfMemoryError as exc:
                 self._release_models()
                 raise RuntimeError("GPUメモリが不足しました。他のGPUアプリを閉じるか、短い試聴区間で再実行してください") from exc
+
+    def _get_48k(self, key):
+        import audio48
+        self._activate(key)
+        if key not in self._cache:
+            self._cache[key] = audio48.load_model(key, self.device)
+        return self._cache[key]
+
+    def _separate_48k(self, audio, rate, model_id, mode, quality, progress):
+        import audio48
+        from scipy.signal import resample_poly
+
+        model = self._get_48k(model_id)
+        x = audio if rate == audio48.RATE else resample_poly(audio, 160, 147, axis=1)
+
+        def restore(y):
+            if rate != audio48.RATE:
+                y = resample_poly(y, 147, 160, axis=1)
+            return _fit_audio(y, audio)
+
+        if mode == "speech":
+            voice = restore(audio48.voice(model, x, quality, self.device, progress))
+            return {"dialog": np.repeat(voice, 2, axis=0), "background": audio - voice}
+        parts = audio48.music(model, x, quality, self.device, progress)
+        if mode == "vocals":
+            vocals = restore(parts["vocals"])
+            return {"vocals": vocals, "instrumental": audio - vocals}
+        return {key: restore(value) for key, value in parts.items()}
+
+    def isolate_voice(self, audio):
+        """修復用の48kHz入力。短い選択範囲も処理できる。"""
+        import audio48
+        with self._lock:
+            try:
+                return audio48.voice(self._get_48k("inworld_voice"), audio, "standard", self.device)
+            except torch.cuda.OutOfMemoryError as exc:
+                self._release_models()
+                raise RuntimeError("GPUメモリが不足しました。ほかのGPUアプリを閉じてください") from exc
 
     # ------------------------------------------------------------------ DME モード
     def _separate_dme(self, audio, quality, progress_cb):

@@ -1,0 +1,28 @@
+audio:
+  sample_rate: 48000
+  chunk_size: 96000
+  num_channels: 2
+  min_mean_abs: 0.001
+model:
+  name: SBRoformer
+  audio_channels: 2
+  sample_rate: 48000
+  analysis_type: stft
+  mask_mode: features
+  n_fft: 32
+  stft_hop_length: 8
+  subband_n_bands: 118
+  max_half_bandwidth: 390
+  dim: 576
+  dim_sp: 128
+  dim_head: 32
+  patch_size:
+  - 4
+  - 1
+  n_layers: 12
+  n_pre_layers: 1
+  n_post_layers: 1
+  use_fusion: true
+  attn_backend: torch
+  num_stems: 4
+  gradient_checkpointing: false
